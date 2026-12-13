@@ -1,0 +1,37 @@
+# Opcional: Postgres en Docker (el puerto del host es 5433 para no chocar con
+# un Postgres instalado localmente en el 5432).
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: examflow
+      POSTGRES_USER: examflow
+      POSTGRES_PASSWORD: examflow
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U examflow"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build: ./backend
+    command: sh -c "python manage.py migrate && python manage.py runserver 0.0.0.0:8000"
+    environment:
+      SECRET_KEY: dev-only-insecure-key
+      DEBUG: "True"
+      REFRESH_COOKIE_SECURE: "False"
+      DATABASE_URL: postgres://examflow:examflow@db:5432/examflow
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend:/app
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
