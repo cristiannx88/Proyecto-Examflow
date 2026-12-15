@@ -2,3 +2,9 @@ Superusuario
 administrador01@gmail.com
 Administrador
 Password: admin999.
+
+
+
+usuario creado
+Jrojas90@gmail.com
+juanr990.

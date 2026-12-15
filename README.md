@@ -4,7 +4,7 @@ Plataforma web para crear, rendir y calificar evaluaciones en línea.
 Profesores crean cursos, bancos de preguntas y evaluaciones; estudiantes las rinden con
 temporizador validado en el servidor; el sistema califica automáticamente y genera reportes.
 
-**Stack:** Django 5.2 + DRF · PostgreSQL · JWT (refresh en cookie httpOnly) · pytest · GitHub Actions · (React + Vite + TS, próximamente)
+**Stack:** Django 5.2 + DRF · PostgreSQL · JWT (refresh en cookie httpOnly) · pytest · GitHub Actions · React 18 + Vite + TypeScript + TanStack Query
 
 ## Estado
 
@@ -12,8 +12,8 @@ temporizador validado en el servidor; el sistema califica automáticamente y gen
 - [x] Fase 2: cursos e inscripción por código
 - [x] Fase 3: banco de preguntas y evaluaciones
 - [x] Fase 4: intentos, temporizador, autoguardado y calificación automática
-- [ ] Fase 5: reportes
-- [ ] Fase 6: frontend
+- [x] Fase 5: reportes del profesor
+- [ ] Fase 6: frontend (6A: base, login y registro ✔)
 - [ ] Fase 7: despliegue
 
 ## Puesta en marcha (backend)
@@ -163,3 +163,50 @@ Decisiones de la Fase 4B:
   evaluación, para que un estudiante no pueda pasarle las respuestas a quien aún la rinde.
 - **Calificación idempotente y recalculable:** `python manage.py regrade_attempts` califica intentos sin
   nota, y con `--all` recalcula todos (útil si cambian las reglas).
+
+## Reportes del profesor (Fase 5)
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| GET | `/api/exams/{id}/report/` | Notas por estudiante, resumen y acierto por pregunta |
+| GET | `/api/exams/{id}/report/csv/` | Lo mismo en CSV (`?delimiter=comma\|semicolon`) |
+| GET | `/api/courses/{id}/grades/` | Libro de calificaciones: estudiantes x evaluaciones publicadas |
+| GET | `/api/courses/{id}/grades/csv/` | Libro de calificaciones en CSV |
+
+Decisiones de la Fase 5:
+
+- **Con varios intentos cuenta la nota más alta** (en empate, el primer intento que la logró).
+- **El promedio de un estudiante usa solo las evaluaciones rendidas**; lo no rendido no cuenta como 0.
+  El reporte entrega `status` por evaluación (`completed`, `in_progress`, `not_started`) para que el
+  profesor decida cómo tratarlo.
+- **Un estudiante que dejó el curso conserva sus notas** (aparece con `enrolled: false`).
+- **Estadísticas por pregunta** sobre todos los intentos terminados: sirven para detectar preguntas
+  demasiado difíciles, demasiado fáciles o mal formuladas.
+- **Antes de reportar se cierran los intentos vencidos** para que ninguna nota quede pendiente.
+- **Número constante de consultas** sin importar cuántos estudiantes haya (hay tests que lo vigilan).
+- **CSV seguro:** BOM UTF-8 para que Excel muestre bien tildes y ñ, y neutralización de la inyección de
+  fórmulas (celdas de texto que empiezan con `=`, `+`, `-` o `@`).
+- Acceso: el profesor ve sus cursos; el administrador, todos (solo lectura); el estudiante, nada.
+
+## Frontend (Fase 6)
+
+La aplicación web vive en [`frontend/`](frontend/README.md): React 18, TypeScript, Vite, React Router y
+TanStack Query, con pruebas en Vitest + Testing Library.
+
+```bash
+cd frontend
+npm install
+npm run dev     # http://localhost:5173 (con el backend corriendo en :8000)
+```
+
+Decisiones de la Fase 6A:
+
+- **Access token solo en memoria, refresh token en cookie `httpOnly`**: un ataque XSS no puede robar
+  la sesión larga, y al recargar la página la sesión se restaura sola.
+- **Renovación automática y "single-flight":** si una petición recibe 401, el cliente renueva el token y
+  repite la petición; si varias fallan a la vez, comparten una sola renovación (el backend rota el
+  refresh token, así que usarlo dos veces lo invalidaría).
+- **Proxy `/api` en desarrollo** (y en producción con Netlify): frontend y API comparten origen, la cookie
+  funciona sin trucos y no hace falta CORS.
+- **Rutas protegidas por sesión y por rol**, con redirección de vuelta a la página que se quería visitar.
+- **Los errores del backend se convierten en mensajes por campo** (`lib/errors.ts`).
