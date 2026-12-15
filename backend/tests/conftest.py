@@ -38,3 +38,15 @@ def auth_client(api_client):
         return api_client
 
     return _auth
+
+
+@pytest.fixture
+def client_for():
+    """Cliente independiente por usuario, para tests donde participan varios usuarios."""
+
+    def _make(user):
+        client = APIClient()
+        client.force_authenticate(user=user)
+        return client
+
+    return _make

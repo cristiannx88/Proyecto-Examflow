@@ -9,9 +9,9 @@ temporizador validado en el servidor; el sistema califica automáticamente y gen
 ## Estado
 
 - [x] Fase 1: base del proyecto, usuarios con roles, autenticación JWT, CI
-- [ ] Fase 2: cursos e inscripción por código
-- [ ] Fase 3: banco de preguntas y evaluaciones
-- [ ] Fase 4: intentos, temporizador, autoguardado y calificación
+- [x] Fase 2: cursos e inscripción por código
+- [x] Fase 3: banco de preguntas y evaluaciones
+- [x] Fase 4: intentos, temporizador, autoguardado y calificación automática
 - [ ] Fase 5: reportes
 - [ ] Fase 6: frontend
 - [ ] Fase 7: despliegue
@@ -42,7 +42,124 @@ pytest
 - El frontend usará un proxy `/api/*` (Netlify) para ser mismo origen y evitar cookies de terceros.
 - Tests desde el primer commit y CI con Postgres real (no SQLite).
 
-Superusuario
-administrador01@gmail.com
-Administrador
-Password: admin999.
+## API (hasta la Fase 2)
+
+| Método | Ruta | Quién | Descripción |
+|---|---|---|---|
+| POST | `/api/auth/register/` | público | Registro (siempre crea estudiantes) |
+| POST | `/api/auth/login/` | público | Login: access en el body, refresh en cookie |
+| POST | `/api/auth/refresh/` | cookie | Nuevo access token (rota el refresh) |
+| POST | `/api/auth/logout/` | cualquiera | Invalida el refresh y borra la cookie |
+| GET/PATCH | `/api/auth/me/` | autenticado | Perfil |
+| GET | `/api/courses/` | autenticado | Cursos propios (profesor), inscritos (estudiante) o todos (admin) |
+| POST | `/api/courses/` | profesor | Crear curso (genera código de invitación) |
+| GET/PATCH | `/api/courses/{id}/` | dueño / inscrito | Detalle; editar o archivar solo el profesor dueño |
+| POST | `/api/courses/{id}/regenerate-code/` | profesor dueño | Invalida el código anterior y genera otro |
+| GET | `/api/courses/{id}/students/` | profesor dueño / admin | Lista de estudiantes inscritos |
+| DELETE | `/api/courses/{id}/students/{student_id}/` | profesor dueño | Quita a un estudiante del curso |
+| POST | `/api/enrollments/join/` | estudiante | Inscribirse con `{"code": "ABCD2345"}` |
+
+Decisiones de la Fase 2:
+
+- **Los cursos se archivan, no se borran**, para conservar evaluaciones y notas históricas.
+- **El queryset depende del rol**: un curso ajeno responde 404, no 403, para no revelar que existe.
+- **Código de invitación** de 8 caracteres sin ambigüedades (sin 0/O ni 1/I/L), generado con `secrets`,
+  único en base de datos y regenerable. Los estudiantes no lo ven.
+- La inscripción es única por (curso, estudiante) a nivel de base de datos, no solo en la vista.
+
+## Modelo de datos (hasta la Fase 3)
+
+```mermaid
+erDiagram
+    USER ||--o{ COURSE : "enseña"
+    USER ||--o{ ENROLLMENT : "se inscribe"
+    COURSE ||--o{ ENROLLMENT : "tiene"
+    COURSE ||--o{ QUESTION : "banco de preguntas"
+    COURSE ||--o{ EXAM : "tiene"
+    QUESTION ||--o{ CHOICE : "alternativas"
+    EXAM ||--o{ EXAM_QUESTION : "incluye"
+    QUESTION ||--o{ EXAM_QUESTION : "se usa en"
+    EXAM ||--o{ ATTEMPT : "tiene"
+    USER ||--o{ ATTEMPT : "rinde"
+    ATTEMPT ||--o{ ATTEMPT_QUESTION : "copia de las preguntas"
+    ATTEMPT_QUESTION ||--o{ ANSWER : "respuesta"
+```
+
+## API de la Fase 3
+
+| Método | Ruta | Quién | Descripción |
+|---|---|---|---|
+| GET/POST | `/api/questions/` | profesor | Banco de preguntas (filtros: `course`, `type`, `is_archived`, `q`) |
+| GET/PATCH/DELETE | `/api/questions/{id}/` | profesor dueño | Ver, editar, archivar o eliminar (si no se usa) |
+| GET/POST | `/api/exams/` | todos / profesor | Lista según rol (`?course=`); crear evaluación en borrador |
+| GET/PATCH/DELETE | `/api/exams/{id}/` | según rol | Ver, editar, eliminar (solo borradores) |
+| POST | `/api/exams/{id}/publish/` | profesor dueño | Publica si pasa las validaciones |
+| POST | `/api/exams/{id}/unpublish/` | profesor dueño | Vuelve a borrador |
+
+Decisiones de la Fase 3:
+
+- **Tres tipos de pregunta con una sola representación de alternativas:** opción múltiple y
+  verdadero/falso usan `Choice`; en verdadero/falso el servidor genera las dos alternativas.
+  La respuesta corta guarda una lista de respuestas aceptadas que se compara normalizada
+  (sin mayúsculas, tildes ni espacios sobrantes).
+- **A lo sumo una alternativa correcta por pregunta, garantizada por la base de datos**
+  (índice único parcial de PostgreSQL), no solo por el serializer.
+- **Las preguntas publicadas se congelan:** una pregunta que forma parte de una evaluación
+  publicada solo puede archivarse. Una pregunta usada no se elimina, se archiva.
+- **Evaluación publicada:** solo admite cambios de título, descripción y fechas; la duración,
+  los intentos y las preguntas quedan bloqueados.
+- **Nunca se exponen respuestas correctas a estudiantes:** el estudiante ve los datos de la
+  evaluación (fechas, duración, puntaje total) pero no sus preguntas; estas llegarán solo
+  durante un intento (Fase 4).
+- **`CHECK (closes_at > opens_at)`** a nivel de base de datos.
+
+## API de la Fase 4A (rendir evaluaciones)
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| POST | `/api/attempts/` | `{"exam": id}` inicia un intento (201) o retoma el que está en curso (200) |
+| GET | `/api/attempts/` | Mis intentos (`?exam=`) |
+| GET | `/api/attempts/{id}/` | Intento con sus preguntas (solo mientras está en curso) |
+| PUT | `/api/attempts/{id}/answers/{question_id}/` | Autoguardado de una respuesta (idempotente) |
+| POST | `/api/attempts/{id}/submit/` | Envía el intento |
+
+Errores de estado (HTTP 409, con `{"detail", "code"}`): `exam_not_open`, `exam_closed`,
+`attempts_exhausted`, `course_archived`, `time_expired`, `attempt_finished`.
+
+Decisiones de la Fase 4A:
+
+- **El servidor es dueño del tiempo.** Al iniciar se fija `deadline = min(inicio + duración, cierre)`.
+  El navegador recibe `remaining_seconds` y `server_time` solo para mostrar la cuenta regresiva.
+  Una respuesta se acepta hasta `deadline` + una tolerancia configurable (`ATTEMPT_GRACE_SECONDS`).
+- **Cierre perezoso, sin Celery:** un intento vencido se marca `expired` cuando alguien lo consulta,
+  responde o envía (con `finished_at = deadline`). El comando `python manage.py close_expired_attempts`
+  cierra el resto y se puede programar con un cron.
+- **Snapshot de preguntas:** al iniciar, las preguntas y sus alternativas se copian al intento. Calificar
+  contra la copia hace que editar el banco no altere las notas históricas.
+- **Nunca se envían respuestas correctas** durante el intento (ni explicaciones ni respuestas aceptadas).
+- **Autoguardado idempotente** con `PUT`; un campo opcional `revision` (contador del cliente) evita que
+  una petición atrasada pise a una más nueva.
+- **Concurrencia:** iniciar un intento bloquea la fila del estudiante (`SELECT ... FOR UPDATE`) para
+  respetar el límite de intentos; responder y enviar bloquean la fila del intento. La base de datos
+  impone además un solo intento en curso por estudiante y evaluación (índice único parcial).
+- **Una evaluación con intentos no se puede despublicar.**
+
+## Calificación y resultados (Fase 4B)
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| GET | `/api/attempts/{id}/review/` | Revisión con respuestas correctas y explicaciones (solo tras el cierre de la evaluación) |
+
+Los intentos terminados exponen `score`, `max_score`, `percentage` y `review_available_at`.
+Códigos 409 nuevos: `attempt_in_progress`, `review_not_available`.
+
+Decisiones de la Fase 4B:
+
+- **Se califica al cerrar el intento, en la misma transacción**, ya sea por envío o por tiempo agotado,
+  y contra la copia (snapshot) de las preguntas, no contra el banco.
+- **Reglas simples y explícitas:** sin crédito parcial ni puntaje negativo. En respuesta corta se compara
+  el texto normalizado (sin tildes, mayúsculas ni espacios sobrantes) con la lista de respuestas aceptadas.
+- **La nota se ve de inmediato; las respuestas correctas, no.** La revisión se abre cuando cierra la
+  evaluación, para que un estudiante no pueda pasarle las respuestas a quien aún la rinde.
+- **Calificación idempotente y recalculable:** `python manage.py regrade_attempts` califica intentos sin
+  nota, y con `--all` recalcula todos (útil si cambian las reglas).

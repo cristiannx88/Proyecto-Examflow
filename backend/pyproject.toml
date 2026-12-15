@@ -3,6 +3,9 @@ DJANGO_SETTINGS_MODULE = "config.settings"
 pythonpath = ["."]
 python_files = ["test_*.py"]
 addopts = "-ra"
+filterwarnings = [
+    "error::django.core.paginator.UnorderedObjectListWarning",
+]
 
 [tool.ruff]
 line-length = 100

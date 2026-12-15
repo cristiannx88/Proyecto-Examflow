@@ -24,6 +24,9 @@ INSTALLED_APPS = [
     "rest_framework",
     "rest_framework_simplejwt.token_blacklist",
     "apps.accounts",
+    "apps.courses",
+    "apps.exams",
+    "apps.attempts",
 ]
 
 MIDDLEWARE = [
@@ -84,6 +87,7 @@ REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 20,
+    "EXCEPTION_HANDLER": "apps.attempts.exceptions.exception_handler",
 }
 
 SIMPLE_JWT = {
@@ -99,6 +103,9 @@ REFRESH_COOKIE_NAME = "refresh_token"
 REFRESH_COOKIE_PATH = "/api/auth/"
 REFRESH_COOKIE_SAMESITE = "Lax"
 REFRESH_COOKIE_SECURE = env.bool("REFRESH_COOKIE_SECURE", default=not DEBUG)
+
+# Tolerancia (segundos) para respuestas enviadas justo al terminar el tiempo.
+ATTEMPT_GRACE_SECONDS = env.int("ATTEMPT_GRACE_SECONDS", default=5)
 
 if not DEBUG:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
