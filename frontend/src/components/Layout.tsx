@@ -1,4 +1,4 @@
-import { Link, Outlet } from "react-router-dom";
+import { Link, NavLink, Outlet } from "react-router-dom";
 
 import { useAuth } from "../auth/AuthContext";
 import { ROLE_LABELS } from "../types";
@@ -13,6 +13,13 @@ export function Layout() {
         <Link to="/" className="brand">
           ExamFlow
         </Link>
+        {/* NavLink marca como "active" el enlace de la página donde estás (para darle estilo). */}
+        <nav className="topbar-nav">
+          <NavLink to="/" end>
+            Inicio
+          </NavLink>
+          <NavLink to="/courses">Cursos</NavLink>
+        </nav>
         {user && (
           <div className="topbar-user">
             <span>

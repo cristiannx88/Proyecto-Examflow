@@ -20,6 +20,16 @@ describe("getFieldErrors", () => {
     expect(getFieldErrors(error)).toEqual({});
   });
 
+  it("trata `code` como campo cuando es una lista (código de invitación)", () => {
+    const error = new ApiError(400, { code: ["Código de invitación inválido."] });
+    expect(getFieldErrors(error)).toEqual({ code: ["Código de invitación inválido."] });
+  });
+
+  it("no trata como campo el `code` de un error 409", () => {
+    const error = new ApiError(409, { detail: "La evaluación ya cerró.", code: "exam_closed" });
+    expect(getFieldErrors(error)).toEqual({});
+  });
+
   it("devuelve un objeto vacío si no es un ApiError", () => {
     expect(getFieldErrors(new Error("x"))).toEqual({});
   });

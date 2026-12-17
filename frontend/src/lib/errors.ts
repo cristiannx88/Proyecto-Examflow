@@ -14,14 +14,17 @@ function collectMessages(value: unknown): string[] {
   return [];
 }
 
-const GENERAL_KEYS = new Set(["detail", "code", "non_field_errors"]);
+const GENERAL_KEYS = new Set(["detail", "non_field_errors"]);
 
 // Errores asociados a un campo concreto: { email: ["..."], password: ["..."] }
 export function getFieldErrors(error: unknown): Record<string, string[]> {
   if (!(error instanceof ApiError) || !isPlainObject(error.data)) return {};
   const result: Record<string, string[]> = {};
   for (const [key, value] of Object.entries(error.data)) {
-    if (!GENERAL_KEYS.has(key)) result[key] = collectMessages(value);
+    // En los errores 409 `code` es un texto con el motivo ("exam_closed"); pero en la
+    // inscripción `code` es un CAMPO del formulario (el código de invitación) y viene como lista.
+    const isErrorCode = key === "code" && typeof value === "string";
+    if (!GENERAL_KEYS.has(key) && !isErrorCode) result[key] = collectMessages(value);
   }
   return result;
 }

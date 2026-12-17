@@ -13,7 +13,7 @@ temporizador validado en el servidor; el sistema califica automáticamente y gen
 - [x] Fase 3: banco de preguntas y evaluaciones
 - [x] Fase 4: intentos, temporizador, autoguardado y calificación automática
 - [x] Fase 5: reportes del profesor
-- [ ] Fase 6: frontend (6A: base, login y registro ✔)
+- [ ] Fase 6: frontend (6A: base, login y registro ✔ · 6B: cursos ✔ · 6C: banco de preguntas ✔ · 6D: evaluaciones del profesor ✔)
 - [ ] Fase 7: despliegue
 
 ## Puesta en marcha (backend)
@@ -210,3 +210,38 @@ Decisiones de la Fase 6A:
   funciona sin trucos y no hace falta CORS.
 - **Rutas protegidas por sesión y por rol**, con redirección de vuelta a la página que se quería visitar.
 - **Los errores del backend se convierten en mensajes por campo** (`lib/errors.ts`).
+
+Decisiones de la Fase 6B (cursos):
+
+- **Las acciones delicadas piden confirmación** (generar un código nuevo, quitar a un estudiante,
+  archivar) con un botón de dos pasos, en vez de diálogos del navegador.
+- **El estudiante nunca ve el código de invitación ni la lista de estudiantes**: la interfaz no los
+  muestra y ni siquiera los pide al backend (que además los rechaza).
+- **Cada dato tiene una clave de caché** (`courseKeys`): tras una mutación se invalida `courses` y las
+  pantallas se actualizan solas, sin recargar ni mantener copias a mano.
+- **Paginación** con `keepPreviousData`: la lista no parpadea al cambiar de página.
+
+Decisiones de la Fase 6C (banco de preguntas):
+
+- **Formulario por tipo:** opción múltiple (2 a 6 alternativas, una correcta), verdadero/falso (el servidor
+  genera las alternativas) y respuesta corta (una respuesta aceptada por línea).
+- **La lógica del formulario está separada de React** (`questionFormLogic.ts`): convertir lo que escribe el
+  profesor en lo que espera el backend son funciones simples y fáciles de probar.
+- **Validación en dos capas:** el navegador revisa lo básico (enunciado, alternativas vacías) y el servidor
+  tiene la última palabra; sus errores se muestran junto al campo correspondiente.
+- **Una pregunta usada en una evaluación publicada está bloqueada:** la pantalla lo explica y solo permite
+  archivarla, igual que el backend.
+- **Filtros en el servidor** (tipo, estado, búsqueda) con paginación; cada combinación tiene su propia caché.
+
+Decisiones de la Fase 6D (evaluaciones del profesor):
+
+- **Fechas bien convertidas:** los campos `datetime-local` trabajan en hora local sin zona; el backend usa
+  UTC. `lib/datetime.ts` convierte en ambos sentidos y tiene pruebas de ida y vuelta.
+- **Selector de preguntas sin arrastrar y soltar:** botones Subir/Bajar/Quitar y puntaje por pregunta,
+  usables con teclado y lectores de pantalla. El banco se pagina y se puede buscar.
+- **El formulario refleja las reglas del backend:** una evaluación publicada solo permite editar título,
+  descripción y fechas; el resto aparece deshabilitado y ni siquiera se envía. Los motivos por los que no
+  se puede publicar o despublicar vienen del servidor y se muestran tal cual.
+- **Publicar, despublicar y eliminar piden confirmación**, igual que el resto de acciones delicadas.
+- **Lógica fuera de React** (`examFormLogic.ts`): agregar, quitar, ordenar preguntas, validar y armar el
+  envío son funciones puras con pruebas propias.
